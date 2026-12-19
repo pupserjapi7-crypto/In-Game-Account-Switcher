@@ -90,6 +90,14 @@ if (mcp <= "1.21.5") {
 }
 // Migration helper end.
 
+// The JST tool used by NeoGradle 7.1.x requires Java 21, even when
+// compiling for older Minecraft versions that use the Java 17 toolchain.
+if (javaTarget < 21) {
+    tasks.withType<net.neoforged.gradle.common.runtime.tasks.JavaSourceTransformer>().configureEach {
+        javaVersion.set(org.gradle.jvm.toolchain.JavaLanguageVersion.of(21))
+    }
+}
+
 // Set up runs.
 runs {
     // Customize the client run.
