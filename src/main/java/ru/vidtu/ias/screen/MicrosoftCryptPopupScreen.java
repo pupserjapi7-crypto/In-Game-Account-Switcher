@@ -33,6 +33,7 @@ import ru.vidtu.ias.account.Account;
 import ru.vidtu.ias.config.IASConfig;
 import ru.vidtu.ias.crypt.DummyCrypt;
 import ru.vidtu.ias.crypt.HardwareCrypt;
+import ru.vidtu.ias.crypt.LocalKeyCrypt;
 
 import java.time.Duration;
 import java.util.function.Consumer;
@@ -85,7 +86,7 @@ final class MicrosoftCryptPopupScreen extends Screen {
         }
 
         // Add password button.
-        PopupButton button = new PopupButton(this.width / 2 - 75, this.height / 2 - 24 - 12, 150, 20, Component.translatable("ias.microsoft.password"), btn -> {
+        PopupButton button = new PopupButton(this.width / 2 - 75, this.height / 2 - 38, 150, 20, Component.translatable("ias.microsoft.password"), btn -> {
             //$set_screen 'this.minecraft' 'new MicrosoftPopupScreen(this.parent, this.handler, null)'
             this.minecraft.gui.setScreen(new MicrosoftPopupScreen(this.parent, this.handler, null));
         }, Supplier::get);
@@ -94,8 +95,18 @@ final class MicrosoftCryptPopupScreen extends Screen {
         button.color(0.5F, 1.0F, 0.5F, true);
         this.addRenderableWidget(button);
 
+        // Add local key button.
+        button = new PopupButton(this.width / 2 - 75, this.height / 2 - 16, 150, 20, Component.translatable("ias.microsoft.localkey"), btn -> {
+            //$set_screen 'this.minecraft' 'new MicrosoftPopupScreen(this.parent, this.handler, LocalKeyCrypt.INSTANCE)'
+            this.minecraft.gui.setScreen(new MicrosoftPopupScreen(this.parent, this.handler, LocalKeyCrypt.INSTANCE));
+        }, Supplier::get);
+        button.setTooltip(Tooltip.create(Component.translatable("ias.microsoft.localkey.tip")));
+        button.setTooltipDelay(Duration.ofMillis(250L));
+        button.color(0.5F, 0.85F, 1.0F, true);
+        this.addRenderableWidget(button);
+
         // Add hardware button.
-        button = new PopupButton(this.width / 2 - 75, this.height / 2 - 12, 150, 20, Component.translatable("ias.microsoft.hardware"), btn -> {
+        button = new PopupButton(this.width / 2 - 75, this.height / 2 + 6, 150, 20, Component.translatable("ias.microsoft.hardware"), btn -> {
             //$set_screen 'this.minecraft' 'new MicrosoftPopupScreen(this.parent, this.handler, HardwareCrypt.INSTANCE_V2)'
             this.minecraft.gui.setScreen(new MicrosoftPopupScreen(this.parent, this.handler, HardwareCrypt.INSTANCE_V2));
         }, Supplier::get);
@@ -105,7 +116,7 @@ final class MicrosoftCryptPopupScreen extends Screen {
         this.addRenderableWidget(button);
 
         // Add plain button.
-        this.plain = new PopupButton(this.width / 2 - 75, this.height / 2 + 12, 150, 20, Component.translatable("ias.microsoft.plain"), btn -> {
+        this.plain = new PopupButton(this.width / 2 - 75, this.height / 2 + 28, 150, 20, Component.translatable("ias.microsoft.plain"), btn -> {
             //$set_screen 'this.minecraft' 'new MicrosoftPopupScreen(this.parent, this.handler, DummyCrypt.INSTANCE)'
             this.minecraft.gui.setScreen(new MicrosoftPopupScreen(this.parent, this.handler, DummyCrypt.INSTANCE));
         }, Supplier::get);

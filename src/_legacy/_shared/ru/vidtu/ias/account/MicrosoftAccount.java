@@ -216,6 +216,11 @@ public final class MicrosoftAccount implements Account {
     private volatile long nextRenewAttempt;
 
     /**
+     * Whether the account needs a new login, transient (not persisted).
+     */
+    private volatile boolean needsReauth;
+
+    /**
      * Creates a new Microsoft account.
      *
      * @param insecure Whether the account is insecurely stored
@@ -270,6 +275,12 @@ public final class MicrosoftAccount implements Account {
     @Override
     public boolean insecure() {
         return this.insecure;
+    }
+
+    @Contract(pure = true)
+    @Override
+    public boolean needsReauth() {
+        return this.needsReauth;
     }
 
     @Contract(pure = true)
@@ -415,6 +426,10 @@ public final class MicrosoftAccount implements Account {
                 // Remember the current tokens and crypt for the background renewer.
                 this.remember(crypt.get(), access.get(), refresh.get());
 
+                // The account is usable again.
+                this.needsReauth = false;
+                this.nextRenewAttempt = 0L;
+
                 // Log it and display progress.
                 LOGGER.info("IAS: Successful login as {}", profile);
                 handler.stage(FINALIZING);
@@ -426,6 +441,12 @@ public final class MicrosoftAccount implements Account {
                 // Run onComplete.
                 if (onComplete != null) onComplete.run();
             }, IAS.executor()).exceptionallyAsync(t -> {
+                // Mark the account as requiring a new login if the tokens can't be refreshed.
+                if (isReauthRequired(t)) {
+                    this.needsReauth = true;
+                    LOGGER.warn("IAS: Account {} ({}) needs a new login: the stored tokens can't be refreshed.", this.uuid, this.name);
+                }
+
                 // Handle error.
                 handler.error(new RuntimeException("Unable to login as MS account", t));
 
@@ -617,11 +638,34 @@ public final class MicrosoftAccount implements Account {
      * @return {@code true} if the tokens are unlocked, there is a refresh token and the access token is about to expire
      */
     public boolean shouldRenew() {
+        if (this.needsReauth) return false;
         String access = this.cachedAccess;
         String refresh = this.cachedRefresh;
-        if (access == null || refresh == null || refresh.isEmpty()) return false;
+        if (access == null || refresh == null) return false;
+        if (refresh.isEmpty()) {
+            // No refresh token is stored; remember that a new login is needed once the access token expires.
+            if (JwtUtils.isExpiring(access, 0L)) {
+                this.needsReauth = true;
+                LOGGER.warn("IAS: Account {} ({}) needs a new login: the access token has expired and no refresh token is stored.", this.uuid, this.name);
+            }
+            return false;
+        }
         if (System.currentTimeMillis() < this.nextRenewAttempt) return false;
         return JwtUtils.isExpiring(access, RENEW_MARGIN_MILLIS);
+    }
+
+    /**
+     * Checks whether the error means that the stored tokens can't be refreshed and a new login is required.
+     *
+     * @param error Error to check, may be {@code null}
+     * @return {@code true} if the user has to paste fresh tokens or log in again
+     */
+    static boolean isReauthRequired(@Nullable Throwable error) {
+        FriendlyException friendly = FriendlyException.friendlyInChain(error);
+        if (friendly == null) return false;
+        String key = friendly.key();
+        return "ias.error.tokenRefreshExpired".equals(key) || "ias.error.tokenRefresh".equals(key) ||
+                "ias.error.tokenExpired".equals(key);
     }
 
     /**
@@ -632,6 +676,7 @@ public final class MicrosoftAccount implements Account {
      */
     public CompletableFuture<Boolean> renewIfNeeded() {
         // Re-check the state.
+        if (this.needsReauth) return CompletableFuture.completedFuture(false);
         if (System.currentTimeMillis() < this.nextRenewAttempt) return CompletableFuture.completedFuture(false);
         String access = this.cachedAccess;
         String refresh = this.cachedRefresh;
@@ -648,8 +693,7 @@ public final class MicrosoftAccount implements Account {
             try {
                 // Handle the failure.
                 if (error != null) {
-                    this.nextRenewAttempt = System.currentTimeMillis() + RENEW_RETRY_MILLIS;
-                    LOGGER.warn("IAS: Unable to renew tokens for account {}: {}", this.uuid, String.valueOf(error));
+                    this.handleRenewFailure(error);
                     return false;
                 }
 
@@ -665,6 +709,7 @@ public final class MicrosoftAccount implements Account {
                     this.cachedAccess = session.access();
                     this.cachedRefresh = session.refresh();
                     this.nextRenewAttempt = 0L;
+                    this.needsReauth = false;
                     if (!this.uuid.equals(profile.uuid()) || !this.name.equals(profile.name())) {
                         this.uuid = profile.uuid();
                         this.name = profile.name();
@@ -679,10 +724,29 @@ public final class MicrosoftAccount implements Account {
             }
         }, IAS.executor()).exceptionally(t -> {
             this.renewing.set(false);
-            this.nextRenewAttempt = System.currentTimeMillis() + RENEW_RETRY_MILLIS;
-            LOGGER.warn("IAS: Unable to renew tokens for account {}: {}", this.uuid, String.valueOf(t));
+            this.handleRenewFailure(t);
             return false;
         });
+    }
+
+    /**
+     * Handles a failed background token renewal.
+     * <p>
+     * Marks the account as requiring a new login if the refresh token was rejected and stops further
+     * attempts until the account is logged in again. Other errors are retried after {@link #RENEW_RETRY_MILLIS}.
+     *
+     * @param error Renewal error
+     */
+    private void handleRenewFailure(@Nullable Throwable error) {
+        if (isReauthRequired(error)) {
+            this.needsReauth = true;
+            this.nextRenewAttempt = Long.MAX_VALUE;
+            LOGGER.warn("IAS: Unable to renew tokens for account {} ({}): {}. A new login is required: open the account's 'Edit' -> 'Access Token' screen and paste fresh tokens.",
+                    this.uuid, this.name, String.valueOf(error));
+            return;
+        }
+        this.nextRenewAttempt = System.currentTimeMillis() + RENEW_RETRY_MILLIS;
+        LOGGER.warn("IAS: Unable to renew tokens for account {}: {}", this.uuid, String.valueOf(error));
     }
 
     @Contract(value = "null -> false", pure = true)

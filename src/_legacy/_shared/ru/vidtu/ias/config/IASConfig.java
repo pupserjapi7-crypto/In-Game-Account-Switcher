@@ -174,6 +174,26 @@ public final class IASConfig {
     public static boolean passwordEchoing = true;
 
     /**
+     * Whether to renew the Microsoft account tokens in the background, {@code true} by default.
+     */
+    public static boolean renewTokens = true;
+
+    /**
+     * Background token renewal interval in minutes, 30 by default.
+     */
+    public static int renewIntervalMinutes = 30;
+
+    /**
+     * Minimum allowed background token renewal interval in minutes.
+     */
+    public static final int MIN_RENEW_INTERVAL_MINUTES = 5;
+
+    /**
+     * Maximum allowed background token renewal interval in minutes.
+     */
+    public static final int MAX_RENEW_INTERVAL_MINUTES = 1440;
+
+    /**
      * Creates a new config for GSON.
      */
     @Contract(pure = true)
@@ -233,6 +253,7 @@ public final class IASConfig {
             titleTextAlign = Objects.requireNonNullElse(titleTextAlign, TextAlign.LEFT);
             serversTextAlign = Objects.requireNonNullElse(serversTextAlign, TextAlign.LEFT);
             server = Objects.requireNonNullElse(server, ServerMode.AVAILABLE);
+            renewIntervalMinutes = Math.max(MIN_RENEW_INTERVAL_MINUTES, Math.min(MAX_RENEW_INTERVAL_MINUTES, renewIntervalMinutes));
         }
     }
 
@@ -251,6 +272,7 @@ public final class IASConfig {
             titleTextAlign = Objects.requireNonNullElse(titleTextAlign, TextAlign.LEFT);
             serversTextAlign = Objects.requireNonNullElse(serversTextAlign, TextAlign.LEFT);
             server = Objects.requireNonNullElse(server, ServerMode.AVAILABLE);
+            renewIntervalMinutes = Math.max(MIN_RENEW_INTERVAL_MINUTES, Math.min(MAX_RENEW_INTERVAL_MINUTES, renewIntervalMinutes));
 
             // Get the file.
             Path file = path.resolve("ias.json");

@@ -14,7 +14,7 @@
  * GNU Lesser General Public License for more details.
  *
  * You should have received a copy of the GNU Lesser General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 package ru.vidtu.ias.auth;
@@ -26,6 +26,7 @@ import org.slf4j.LoggerFactory;
 import ru.vidtu.ias.IAS;
 import ru.vidtu.ias.account.Account;
 import ru.vidtu.ias.account.MicrosoftAccount;
+import ru.vidtu.ias.config.IASConfig;
 import ru.vidtu.ias.config.IASStorage;
 
 import java.time.Duration;
@@ -40,6 +41,9 @@ import java.util.concurrent.TimeUnit;
  * Periodically checks the stored accounts and renews the access tokens that are about to expire,
  * using the stored Microsoft refresh tokens. Accounts that are locked with a password Crypt are
  * skipped until they are unlocked by logging in during the current game session.
+ * <p>
+ * The renewer can be disabled and its interval can be changed via {@link IASConfig#renewTokens}
+ * and {@link IASConfig#renewIntervalMinutes}.
  *
  * @author VidTu
  */
@@ -51,7 +55,7 @@ public final class TokenRenewer {
     public static final Duration INITIAL_DELAY = Duration.ofSeconds(10L);
 
     /**
-     * Delay between the renewal passes.
+     * Default delay between the renewal passes.
      */
     @NotNull
     public static final Duration CHECK_INTERVAL = Duration.ofMinutes(30L);
@@ -81,13 +85,33 @@ public final class TokenRenewer {
      * Starts the background token renewer.
      */
     public static void start() {
-        // Stop the previous task, if any. (e.g. on re-initialization)
+        restart();
+    }
+
+    /**
+     * Applies the current config and (re)schedules the background token renewer.
+     * <p>
+     * Stops the previous task, if any, and schedules a new one unless the renewer is disabled in the config.
+     */
+    public static void restart() {
+        // Stop the previous task, if any. (e.g. on re-initialization or config change)
         stop();
         try {
+            // Skip if disabled.
+            if (!IASConfig.renewTokens) {
+                LOGGER.info("IAS: Token renewer is disabled in the config.");
+                return;
+            }
+
+            // Resolve the interval.
+            Duration interval = Duration.ofMinutes(Math.max(IASConfig.MIN_RENEW_INTERVAL_MINUTES,
+                    Math.min(IASConfig.MAX_RENEW_INTERVAL_MINUTES, IASConfig.renewIntervalMinutes)));
+
+            // Schedule.
             ScheduledExecutorService executor = IAS.executor();
             task = executor.scheduleWithFixedDelay(TokenRenewer::tickSafe,
-                    INITIAL_DELAY.toMillis(), CHECK_INTERVAL.toMillis(), TimeUnit.MILLISECONDS);
-            LOGGER.debug("IAS: Token renewer scheduled with interval of {}.", CHECK_INTERVAL);
+                    INITIAL_DELAY.toMillis(), interval.toMillis(), TimeUnit.MILLISECONDS);
+            LOGGER.debug("IAS: Token renewer scheduled with interval of {}.", interval);
         } catch (Throwable t) {
             LOGGER.warn("IAS: Unable to schedule token renewer.", t);
         }
@@ -119,6 +143,9 @@ public final class TokenRenewer {
      * Runs a single renewal pass over all stored accounts.
      */
     public static void tick() {
+        // Skip if disabled. (e.g. the task was still running while the config changed)
+        if (!IASConfig.renewTokens) return;
+
         // Snapshot the accounts to avoid concurrent modification issues with the main thread.
         List<Account> accounts;
         try {

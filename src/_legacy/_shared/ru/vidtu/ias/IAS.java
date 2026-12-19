@@ -308,6 +308,30 @@ public final class IAS {
     }
 
     /**
+     * Gets the IAS config directory.
+     *
+     * @return IAS config directory
+     * @throws NullPointerException If the config directory is not available
+     */
+    @NotNull
+    public static Path configDirectory() {
+        return Objects.requireNonNull(configDirectory, "IAS config directory is not available.");
+    }
+
+    /**
+     * Gets the key file used by {@link ru.vidtu.ias.crypt.LocalKeyCrypt}.
+     * <p>
+     * The key file is stored in the config directory, outside the account storage folder.
+     *
+     * @return Local key file path
+     * @throws NullPointerException If the config directory is not available
+     */
+    @NotNull
+    public static Path keyFile() {
+        return configDirectory().resolve("ias-token.key");
+    }
+
+    /**
      * Delegates to {@link IASConfig#load(Path)} with {@link #configDirectory}.
      *
      * @throws RuntimeException If unable to load the config

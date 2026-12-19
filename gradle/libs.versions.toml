@@ -27,6 +27,7 @@ gson = "2.15.0"
 idea-ext = "1.4.1"
 jetbrains-annotations = "26.1.0"
 jspecify = "1.0.1"
+junit = "5.11.4"
 log4j = "2.26.1"
 mixin = "0.8.7"
 moddevgradle = "2.0.150"
@@ -46,5 +47,6 @@ fabric-loader = { module = "net.fabricmc:fabric-loader", version.ref = "fabric-l
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 jetbrains-annotations = { module = "org.jetbrains:annotations", version.ref = "jetbrains-annotations" }
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 log4j = { module = "org.apache.logging.log4j:log4j-core", version.ref = "log4j" }
 mixin = { module = "org.spongepowered:mixin", version.ref = "mixin" }

@@ -37,6 +37,7 @@ import net.minecraft.sounds.SoundEvents;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ru.vidtu.ias.IAS;
+import ru.vidtu.ias.auth.TokenRenewer;
 import ru.vidtu.ias.config.IASConfig;
 import ru.vidtu.ias.config.ServerMode;
 import ru.vidtu.ias.config.TextAlign;
@@ -441,10 +442,45 @@ public final class ConfigScreen extends Screen {
         box.setTooltipDelay(Duration.ofMillis(250L));
         this.addRenderableWidget(box);
 
+        // Token Renewal.
+        Button renew = Button.builder(this.renewLabel(), btn -> {
+                    // Cycle: Off -> 15 -> 30 -> 60 -> 120 -> Off.
+                    if (!IASConfig.renewTokens) {
+                        IASConfig.renewTokens = true;
+                        IASConfig.renewIntervalMinutes = 15;
+                    } else if (IASConfig.renewIntervalMinutes < 30) {
+                        IASConfig.renewIntervalMinutes = 30;
+                    } else if (IASConfig.renewIntervalMinutes < 60) {
+                        IASConfig.renewIntervalMinutes = 60;
+                    } else if (IASConfig.renewIntervalMinutes < 120) {
+                        IASConfig.renewIntervalMinutes = 120;
+                    } else {
+                        IASConfig.renewTokens = false;
+                    }
+                    btn.setMessage(this.renewLabel());
+                    TokenRenewer.restart();
+                })
+                .bounds(140, 212, 130, 20)
+                .tooltip(Tooltip.create(Component.translatable("ias.config.renewTokens.tip")))
+                .build();
+        renew.setTooltipDelay(Duration.ofMillis(250L));
+        this.addRenderableWidget(renew);
+
         // Add done button.
         this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, btn -> this.onClose())
                 .bounds(this.width / 2 - 100, this.height - 24, 200, 20)
                 .build());
+    }
+
+    /**
+     * Gets the token renewal button label component.
+     *
+     * @return Token renewal button label
+     */
+    private Component renewLabel() {
+        return IASConfig.renewTokens
+                ? Component.translatable("ias.config.renewTokens", IASConfig.renewIntervalMinutes)
+                : Component.translatable("ias.config.renewTokens.off");
     }
 
     @Override

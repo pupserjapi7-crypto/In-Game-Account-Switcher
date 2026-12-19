@@ -37,6 +37,7 @@ import ru.vidtu.ias.config.IASConfig;
 import ru.vidtu.ias.crypt.Crypt;
 import ru.vidtu.ias.crypt.DummyCrypt;
 import ru.vidtu.ias.crypt.HardwareCrypt;
+import ru.vidtu.ias.crypt.LocalKeyCrypt;
 import ru.vidtu.ias.crypt.PasswordCrypt;
 import ru.vidtu.ias.utils.exceptions.FriendlyException;
 
@@ -74,6 +75,11 @@ final class TokenPopupScreen extends Screen {
     private static final int CRYPT_PLAIN = 2;
 
     /**
+     * Crypt mode: Local Key Crypt.
+     */
+    private static final int CRYPT_LOCALKEY = 3;
+
+    /**
      * Parent screen.
      */
     private final Screen parent;
@@ -89,9 +95,9 @@ final class TokenPopupScreen extends Screen {
     private final Object lock = new Object();
 
     /**
-     * Current crypt mode, {@link #CRYPT_HARDWARE} by default.
+     * Current crypt mode, {@link #CRYPT_LOCALKEY} by default.
      */
-    private int cryptMode = CRYPT_HARDWARE;
+    private int cryptMode = CRYPT_LOCALKEY;
 
     /**
      * Access token box.
@@ -112,6 +118,26 @@ final class TokenPopupScreen extends Screen {
      * Crypt mode button.
      */
     private PopupButton cryptButton;
+
+    /**
+     * Show/hide tokens button.
+     */
+    private PopupButton showButton;
+
+    /**
+     * Paste access token button.
+     */
+    private PopupButton pasteAccess;
+
+    /**
+     * Paste refresh token button.
+     */
+    private PopupButton pasteRefresh;
+
+    /**
+     * Whether the tokens are shown as plain text instead of being masked.
+     */
+    private boolean showTokens;
 
     /**
      * Add button.
@@ -165,27 +191,43 @@ final class TokenPopupScreen extends Screen {
 
         // Layout.
         int fieldX = this.width / 2 - 110;
-        int fieldWidth = 220;
+        int fieldWidth = 170;
+        int pasteX = fieldX + fieldWidth + 4;
+        int pasteWidth = 46;
         int centerY = this.height / 2;
 
         // Access token box.
         this.access = new PopupBox(this.font, fieldX, centerY - 76, fieldWidth, 20, this.access,
                 Component.translatable("ias.token.access"), this::submit, false);
         this.access.setMaxLength(8192);
+        this.access.setFormatter(this::maskToken);
         this.access.setResponder(value -> this.updateDone());
         this.addRenderableWidget(this.access);
+
+        // Paste access token button.
+        this.pasteAccess = new PopupButton(pasteX, centerY - 76, pasteWidth, 20, Component.translatable("ias.token.paste"), btn -> this.paste(this.access), Supplier::get);
+        this.addRenderableWidget(this.pasteAccess);
 
         // Refresh token box.
         this.refresh = new PopupBox(this.font, fieldX, centerY - 38, fieldWidth, 20, this.refresh,
                 Component.translatable("ias.token.refresh"), this::submit, false);
         this.refresh.setMaxLength(8192);
+        this.refresh.setFormatter(this::maskToken);
         this.refresh.setResponder(value -> this.updateDone());
         this.addRenderableWidget(this.refresh);
 
+        // Paste refresh token button.
+        this.pasteRefresh = new PopupButton(pasteX, centerY - 38, pasteWidth, 20, Component.translatable("ias.token.paste"), btn -> this.paste(this.refresh), Supplier::get);
+        this.addRenderableWidget(this.pasteRefresh);
+
         // Crypt mode button.
-        this.cryptButton = new PopupButton(fieldX, centerY - 10, fieldWidth, 20, this.cryptLabel(), btn -> this.cycleCrypt(), Supplier::get);
+        this.cryptButton = new PopupButton(fieldX, centerY - 10, 154, 20, this.cryptLabel(), btn -> this.cycleCrypt(), Supplier::get);
         this.cryptButton.color(0.6F, 0.8F, 1.0F, true);
         this.addRenderableWidget(this.cryptButton);
+
+        // Show/hide tokens button.
+        this.showButton = new PopupButton(fieldX + 158, centerY - 10, 62, 20, this.showLabel(), btn -> this.toggleShow(), Supplier::get);
+        this.addRenderableWidget(this.showButton);
 
         // Crypt password box, if the password crypt is selected.
         if (this.cryptMode == CRYPT_PASSWORD) {
@@ -221,9 +263,63 @@ final class TokenPopupScreen extends Screen {
         String key = switch (this.cryptMode) {
             case CRYPT_PASSWORD -> "ias.microsoft.password";
             case CRYPT_PLAIN -> "ias.microsoft.plain";
+            case CRYPT_LOCALKEY -> "ias.microsoft.localkey";
             default -> "ias.microsoft.hardware";
         };
         return Component.translatable("ias.token.crypt", Component.translatable(key));
+    }
+
+    /**
+     * Gets the show/hide tokens button label component.
+     *
+     * @return Show/hide tokens button label
+     */
+    private Component showLabel() {
+        return Component.translatable(this.showTokens ? "ias.token.hide" : "ias.token.show");
+    }
+
+    /**
+     * Masks the token text, unless the user chose to show the tokens.
+     *
+     * @param text   Token text
+     * @param offset Character offset
+     * @return Formatted text to render
+     */
+    private FormattedCharSequence maskToken(String text, int offset) {
+        if (this.showTokens) return FormattedCharSequence.forward(text, Style.EMPTY);
+        return FormattedCharSequence.forward("*".repeat(text.length()), Style.EMPTY);
+    }
+
+    /**
+     * Toggles between masked and visible tokens and rebuilds the screen.
+     */
+    private void toggleShow() {
+        // Bruh.
+        if (this.minecraft == null) return;
+
+        // Toggle and rebuild the UI.
+        this.showTokens = !this.showTokens;
+        this.init(this.minecraft, this.width, this.height);
+    }
+
+    /**
+     * Pastes the clipboard contents into the given token box.
+     *
+     * @param box Target token box
+     */
+    private void paste(PopupBox box) {
+        // Bruh.
+        if (this.minecraft == null || this.busy || box == null) return;
+
+        // Read the clipboard.
+        String clipboard = this.minecraft.keyboardHandler.getClipboard();
+        if (clipboard == null || clipboard.isBlank()) {
+            this.setStatus(Component.translatable("ias.token.clipboardEmpty").withStyle(ChatFormatting.RED));
+            return;
+        }
+
+        // Paste the value.
+        box.setValue(clipboard);
     }
 
     /**
@@ -233,11 +329,12 @@ final class TokenPopupScreen extends Screen {
         // Bruh.
         if (this.minecraft == null) return;
 
-        // Cycle. (Hardware -> Password -> Plain -> Hardware)
+        // Cycle. (Local Key -> Password -> Hardware -> Plain -> Local Key)
         this.cryptMode = switch (this.cryptMode) {
-            case CRYPT_HARDWARE -> CRYPT_PASSWORD;
-            case CRYPT_PASSWORD -> IASConfig.allowNoCrypt ? CRYPT_PLAIN : CRYPT_HARDWARE;
-            default -> CRYPT_HARDWARE;
+            case CRYPT_LOCALKEY -> CRYPT_PASSWORD;
+            case CRYPT_PASSWORD -> CRYPT_HARDWARE;
+            case CRYPT_HARDWARE -> IASConfig.allowNoCrypt ? CRYPT_PLAIN : CRYPT_LOCALKEY;
+            default -> CRYPT_LOCALKEY;
         };
 
         // Rebuild the UI.
@@ -264,6 +361,15 @@ final class TokenPopupScreen extends Screen {
         }
         if (this.cryptButton != null) {
             this.cryptButton.active = enabled;
+        }
+        if (this.showButton != null) {
+            this.showButton.active = enabled;
+        }
+        if (this.pasteAccess != null) {
+            this.pasteAccess.active = enabled;
+        }
+        if (this.pasteRefresh != null) {
+            this.pasteRefresh.active = enabled;
         }
 
         // Update the add button.
@@ -324,6 +430,8 @@ final class TokenPopupScreen extends Screen {
             crypt = new PasswordCrypt(passwordValue);
         } else if (this.cryptMode == CRYPT_PLAIN) {
             crypt = DummyCrypt.INSTANCE;
+        } else if (this.cryptMode == CRYPT_LOCALKEY) {
+            crypt = LocalKeyCrypt.INSTANCE;
         } else {
             crypt = HardwareCrypt.INSTANCE_V2;
         }

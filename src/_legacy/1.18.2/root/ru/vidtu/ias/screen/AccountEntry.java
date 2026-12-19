@@ -89,11 +89,15 @@ final class AccountEntry extends ObjectSelectionList.Entry<AccountEntry> {
         this.minecraft = minecraft;
         this.list = list;
         this.account = account;
-        this.tooltip = Stream.of(
+        List<FormattedCharSequence> tips = new java.util.ArrayList<>(Stream.of(
                 CommonComponents.optionNameValue(new TranslatableComponent("ias.accounts.tip.nick"), new TextComponent(this.account.name())),
                 CommonComponents.optionNameValue(new TranslatableComponent("ias.accounts.tip.uuid"), new TextComponent(this.account.uuid().toString())),
                 CommonComponents.optionNameValue(new TranslatableComponent("ias.accounts.tip.type"), new TranslatableComponent(this.account.typeTipKey()))
-        ).map(Component::getVisualOrderText).toList();
+        ).map(Component::getVisualOrderText).toList());
+        if (this.account.needsReauth()) {
+            tips.add(new TranslatableComponent("ias.accounts.relogin.tip").withStyle(net.minecraft.ChatFormatting.RED).getVisualOrderText());
+        }
+        this.tooltip = tips;
     }
 
     @Override
@@ -132,6 +136,11 @@ final class AccountEntry extends ObjectSelectionList.Entry<AccountEntry> {
 
         // Render name.
         this.minecraft.font.drawShadow(pose, this.account.name(), x + 10, y, color);
+
+        // Render re-login marker if the account needs fresh tokens.
+        if (this.account.needsReauth()) {
+            this.minecraft.font.drawShadow(pose, "!", x + 10 + this.minecraft.font.width(this.account.name()) + 3, y, 0xFF_FF_55_55);
+        }
 
         // Render warning if insecure.
         if (this.account.insecure()) {

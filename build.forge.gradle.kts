@@ -337,3 +337,16 @@ if (mcp >= "1.20.6") {
         output = rootProject.layout.buildDirectory.file("libs").get().asFile.resolve("IAS-${version}.jar")
     }
 }
+
+// Unit tests.
+sourceSets["test"].java.srcDir(rootDir.resolve("src/test/java"))
+dependencies {
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.gson)
+    testImplementation("org.slf4j:slf4j-api:2.0.17")
+    testRuntimeOnly("org.slf4j:slf4j-nop:2.0.17")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+tasks.withType<Test> {
+    useJUnitPlatform()
+}

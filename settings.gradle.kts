@@ -71,7 +71,7 @@ val supportedVersions = (file("dev/versions/versions_beta.txt").readLines()
     .filter { it.isNotEmpty() && !it.startsWith('#') }
     .toSet()
 require(versions.containsAll(supportedVersions)) { "Not all actively supported versions '${supportedVersions}' are listed in all supported versions '${versions}'." }
-val legacyMode = System.getProperty("ru.vidtu.hcscr.legacy").toBoolean()
+val legacyMode = System.getProperty("ru.vidtu.ias.legacy").toBoolean()
 
 // Process the "single" version feature.
 // Pass the "ru.vidtu.ias.single" system property with "<version>-<type>"

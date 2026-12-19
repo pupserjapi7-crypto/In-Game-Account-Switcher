@@ -286,8 +286,18 @@ public final class MSAuth {
                 int status = response.statusCode();
                 if (status == HttpURLConnection.HTTP_BAD_REQUEST || status == HttpURLConnection.HTTP_UNAUTHORIZED ||
                         status == HttpURLConnection.HTTP_FORBIDDEN) {
-                    // Most likely an expired or revoked refresh token.
-                    throw new FriendlyException("Microsoft refresh token was rejected with status: " + status, "ias.error.tokenRefresh");
+                    // Most likely an expired or revoked refresh token. Distinguish the standard OAuth 'invalid_grant' error.
+                    String key = "ias.error.tokenRefresh";
+                    try {
+                        JsonObject error = GSONUtils.GSON.fromJson(response.body(), JsonObject.class);
+                        if (error != null && error.has("error") && error.get("error").isJsonPrimitive() &&
+                                "invalid_grant".equals(error.get("error").getAsString())) {
+                            key = "ias.error.tokenRefreshExpired";
+                        }
+                    } catch (Throwable ignored) {
+                        // Use the generic refresh error.
+                    }
+                    throw new FriendlyException("Microsoft refresh token was rejected with status: " + status, key);
                 }
                 if (status != HttpURLConnection.HTTP_OK) {
                     throw new IllegalArgumentException("Invalid status code: " + status);

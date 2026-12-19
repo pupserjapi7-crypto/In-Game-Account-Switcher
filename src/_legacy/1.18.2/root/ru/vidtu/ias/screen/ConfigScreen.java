@@ -32,6 +32,7 @@ import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ru.vidtu.ias.IAS;
+import ru.vidtu.ias.auth.TokenRenewer;
 import ru.vidtu.ias.config.IASConfig;
 import ru.vidtu.ias.config.ServerMode;
 import ru.vidtu.ias.config.TextAlign;
@@ -350,8 +351,39 @@ public final class ConfigScreen extends Screen implements LastPassRenderCallback
         });
         this.addRenderableWidget(box);
 
+        // Token Renewal.
+        button = new Button(5, 212, 150, 20, this.renewLabel(), btn -> {
+            // Cycle: Off -> 15 -> 30 -> 60 -> 120 -> Off.
+            if (!IASConfig.renewTokens) {
+                IASConfig.renewTokens = true;
+                IASConfig.renewIntervalMinutes = 15;
+            } else if (IASConfig.renewIntervalMinutes < 30) {
+                IASConfig.renewIntervalMinutes = 30;
+            } else if (IASConfig.renewIntervalMinutes < 60) {
+                IASConfig.renewIntervalMinutes = 60;
+            } else if (IASConfig.renewIntervalMinutes < 120) {
+                IASConfig.renewIntervalMinutes = 120;
+            } else {
+                IASConfig.renewTokens = false;
+            }
+            btn.setMessage(this.renewLabel());
+            TokenRenewer.restart();
+        }, new LegacyTooltip(this, this.font, new TranslatableComponent("ias.config.renewTokens.tip"), 250));
+        this.addRenderableWidget(button);
+
         // Add done button.
         this.addRenderableWidget(new Button(this.width / 2 - 100, this.height - 24, 200, 20, CommonComponents.GUI_DONE, btn -> this.onClose()));
+    }
+
+    /**
+     * Gets the token renewal button label component.
+     *
+     * @return Token renewal button label
+     */
+    private TranslatableComponent renewLabel() {
+        return IASConfig.renewTokens
+                ? new TranslatableComponent("ias.config.renewTokens", IASConfig.renewIntervalMinutes)
+                : new TranslatableComponent("ias.config.renewTokens.off");
     }
 
     @Override

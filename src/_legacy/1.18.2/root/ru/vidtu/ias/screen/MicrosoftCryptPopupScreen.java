@@ -29,6 +29,7 @@ import ru.vidtu.ias.account.Account;
 import ru.vidtu.ias.config.IASConfig;
 import ru.vidtu.ias.crypt.DummyCrypt;
 import ru.vidtu.ias.crypt.HardwareCrypt;
+import ru.vidtu.ias.crypt.LocalKeyCrypt;
 import ru.vidtu.ias.legacy.LastPassRenderCallback;
 import ru.vidtu.ias.legacy.LegacyTooltip;
 
@@ -90,14 +91,21 @@ final class MicrosoftCryptPopupScreen extends Screen implements LastPassRenderCa
         }
 
         // Add password button.
-        PopupButton button = new PopupButton(this.width / 2 - 75, this.height / 2 - 24 - 12, 150, 20,
+        PopupButton button = new PopupButton(this.width / 2 - 75, this.height / 2 - 38, 150, 20,
                 new TranslatableComponent("ias.microsoft.password"), btn -> this.minecraft.setScreen(new MicrosoftPopupScreen(this.parent, this.handler, null)),
                 new LegacyTooltip(this, this.font, new TranslatableComponent("ias.microsoft.password.tip"), 250));
         button.color(0.5F, 1.0F, 0.5F, true);
         this.addRenderableWidget(button);
 
+        // Add local key button.
+        button = new PopupButton(this.width / 2 - 75, this.height / 2 - 16, 150, 20,
+                new TranslatableComponent("ias.microsoft.localkey"), btn -> this.minecraft.setScreen(new MicrosoftPopupScreen(this.parent, this.handler, LocalKeyCrypt.INSTANCE)),
+                new LegacyTooltip(this, this.font, new TranslatableComponent("ias.microsoft.localkey.tip"), 250));
+        button.color(0.5F, 0.85F, 1.0F, true);
+        this.addRenderableWidget(button);
+
         // Add hardware button.
-        button = new PopupButton(this.width / 2 - 75, this.height / 2 - 12, 150, 20,
+        button = new PopupButton(this.width / 2 - 75, this.height / 2 + 6, 150, 20,
                 new TranslatableComponent("ias.microsoft.hardware"), btn -> this.minecraft.setScreen(new MicrosoftPopupScreen(this.parent, this.handler, HardwareCrypt.INSTANCE_V2)),
                 new LegacyTooltip(this, this.font, new TranslatableComponent("ias.microsoft.hardware.tip"), 250));
         button.color(1.0F, 1.0F, 0.5F, true);
@@ -109,7 +117,7 @@ final class MicrosoftCryptPopupScreen extends Screen implements LastPassRenderCa
         } else {
             this.plainTooltip = new LegacyTooltip(this, this.font, new TranslatableComponent("ias.microsoft.plain.tip.no"), 250);
         }
-        this.plain = new PopupButton(this.width / 2 - 75, this.height / 2 + 12, 150, 20,
+        this.plain = new PopupButton(this.width / 2 - 75, this.height / 2 + 28, 150, 20,
                 new TranslatableComponent("ias.microsoft.plain"), btn -> this.minecraft.setScreen(new MicrosoftPopupScreen(this.parent, this.handler, DummyCrypt.INSTANCE)), this.plainTooltip);
         this.plain.color(1.0F, 0.5F, 0.5F, true);
         this.plain.active = false;

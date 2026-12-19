@@ -89,6 +89,16 @@ public sealed interface Account permits OfflineAccount, MicrosoftAccount {
     boolean insecure();
 
     /**
+     * Whether the account needs a new login (for example, the stored refresh token is invalid or expired).
+     *
+     * @return Whether the user should re-login or paste fresh tokens for this account
+     */
+    @Contract(pure = true)
+    default boolean needsReauth() {
+        return false;
+    }
+
+    /**
      * Gets the skin UUID.
      *
      * @return Account skin UUID

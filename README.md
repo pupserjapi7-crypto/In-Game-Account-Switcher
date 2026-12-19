@@ -8,12 +8,25 @@ without having to restart Minecraft.
 ## Features
 
 - Switch between Microsoft and offline accounts in-game, without restarting the game.
-- Accounts are stored encrypted (Password Crypt or Hardware Crypt).
+- Accounts are stored encrypted (Password Crypt, Local Key Crypt, or Hardware Crypt). Local Key Crypt keeps the
+  random encryption key in `config/ias-token.key`, outside the account folder, with owner-only file permissions.
 - **Access token login:** add (or edit) an account with "Add" -> "Access Token" by pasting a Minecraft access token
   and, optionally, a Microsoft refresh token. A JSON snippet with `accessToken` and `refreshToken` fields also works.
+  Token fields are masked by default and have Paste and Show/Hide buttons.
 - **Automatic token renewal:** if a refresh token is stored, the mod renews the access token in the background
   before it expires and saves the new tokens encrypted. Accounts added with a refresh token (and all normal
-  Microsoft accounts) stay signed in even when a token expires.
+  Microsoft accounts) stay signed in even when a token expires. Token renewal can be disabled or set to
+  15, 30, 60, or 120 minutes in the config ("Token Renewal").
+- **Re-login hint:** if a refresh token is rejected or expired, the account is marked with a red `!` and a tooltip
+  that tells you to paste fresh tokens via "Edit" -> "Access Token".
+
+## Building
+
+- `./gradlew assemble` builds the active versions.
+- `./gradlew -Dru.vidtu.ias.legacy=true assemble` builds all active and legacy versions.
+- `./gradlew -Dru.vidtu.ias.single=26.4-fabric :26.4-fabric:test` runs the unit tests.
+- Pushing a tag like `v9.1.0` (or running the "Build (Release)" workflow manually) builds all versions and attaches
+the JARs to a GitHub Release.
 
 ## Dependencies
 
@@ -46,8 +59,13 @@ to download them you'll need a GitHub account.
 **A**: Forge, Fabric, NeoForge. Quilt should work too.
 
 **Q**: Which versions are supported?  
-**A**: Minecraft 1.18.2, 1.19.2, 1.19.4, 1.20.1, 1.20.2, 1.20.4, 1.20.6, 1.21.1, 1.21.3, 1.21.4, 1.21.5, 1.21.8.
+**A**: Minecraft 1.18.2, 1.19.2, 1.19.4, 1.20.1, 1.20.2, 1.20.4, 1.20.6, 1.21.1, 1.21.3, 1.21.4, 1.21.5, 1.21.8,
+1.21.10, 1.21.11, 26.1.2, 26.2, 26.3, 26.4 (Fabric, Forge, and NeoForge where available).
 Old mod versions (for MC 1.8.9, 1.12.2, etc.) are not supported.
+
+**Q**: Where can I download pre-built JARs?  
+**A**: See the [Releases](https://github.com/pupserjapi7-crypto/In-Game-Account-Switcher/releases) page of the fork.
+All JARs are also built by the "Build (Release)" GitHub Actions workflow.
 
 **Q**: Do I need Fabric API or Quilt Standard Libraries?  
 **A**: Yes, you'll need Fabric API for Fabric/Quilt. On Quilt, you can install QFAPI/QSL instead.

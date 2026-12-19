@@ -126,11 +126,15 @@ final class AccountEntry extends ObjectSelectionList.Entry<AccountEntry> {
         this.minecraft = minecraft;
         this.list = list;
         this.account = account;
-        this.tooltip = Stream.of(
+        List<FormattedCharSequence> tips = new java.util.ArrayList<>(Stream.of(
                 CommonComponents.optionNameValue(Component.translatable("ias.accounts.tip.nick"), Component.literal(this.account.name())),
                 CommonComponents.optionNameValue(Component.translatable("ias.accounts.tip.uuid"), Component.literal(this.account.uuid().toString())),
                 CommonComponents.optionNameValue(Component.translatable("ias.accounts.tip.type"), Component.translatable(this.account.typeTipKey()))
-        ).map(Component::getVisualOrderText).toList();
+        ).map(Component::getVisualOrderText).toList());
+        if (this.account.needsReauth()) {
+            tips.add(Component.translatable("ias.accounts.relogin.tip").withStyle(net.minecraft.ChatFormatting.RED).getVisualOrderText());
+        }
+        this.tooltip = tips;
     }
 
     @Override
@@ -189,6 +193,14 @@ final class AccountEntry extends ObjectSelectionList.Entry<AccountEntry> {
         graphics.text(this.minecraft.font, this.account.name(), x + 10, y, color);
         //?} else
         /*graphics.drawString(this.minecraft.font, this.account.name(), x + 10, y, color);*/
+
+        // Render re-login marker if the account needs fresh tokens.
+        if (this.account.needsReauth()) {
+            //? if >=26.1 {
+            graphics.text(this.minecraft.font, "!", x + 10 + this.minecraft.font.width(this.account.name()) + 3, y, 0xFF_FF_55_55);
+            //?} else
+            /*graphics.drawString(this.minecraft.font, "!", x + 10 + this.minecraft.font.width(this.account.name()) + 3, y, 0xFF_FF_55_55);*/
+        }
 
         // Render warning if insecure.
         if (this.account.insecure()) {

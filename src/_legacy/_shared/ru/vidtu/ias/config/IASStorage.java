@@ -25,6 +25,7 @@ import org.jetbrains.annotations.Unmodifiable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ru.vidtu.ias.account.Account;
+import ru.vidtu.ias.utils.FilePermissions;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -277,6 +278,10 @@ public final class IASStorage {
             Files.write(file, data, StandardOpenOption.CREATE,
                     StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE,
                     StandardOpenOption.SYNC, StandardOpenOption.DSYNC, LinkOption.NOFOLLOW_LINKS);
+
+            // Restrict access to the storage folder and file to the current user. (best-effort)
+            FilePermissions.restrictOwnerOnly(file.getParent());
+            FilePermissions.restrictOwnerOnly(file);
 
             // Log it.
             LOGGER.debug("IAS: Saved {} accounts to {}.", list.length, file);

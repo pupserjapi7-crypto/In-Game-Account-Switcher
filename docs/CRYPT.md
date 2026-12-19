@@ -2,9 +2,10 @@
 
 Crypt (aka Encryption) was added in IAS version 9 to prevent account malware stealing and accidental account sharing by
 sharing config files. This is not a perfect solution, but it should work against most cases. Each account can be crypted
-with a different password or different encryption method. Offline accounts can NOT be encrypted. There are two (or
-three, if you wish) types of crypts. If you forget your password (for "Password Crypt") or change your hardware
-(for "Hardware Crypt"), you will need to add your account into the mod again.
+with a different password or different encryption method. Offline accounts can NOT be encrypted. There are three (or
+four, if you wish) types of crypts. If you forget your password (for "Password Crypt"), delete the key file
+(for "Local Key Crypt"), or change your hardware (for "Hardware Crypt"), you will need to add your account into the
+mod again.
 
 ## Types
 
@@ -17,6 +18,16 @@ account from various malware (such as stealers) or accidental sharing with other
 encryption option possible as it will protect you from most malware (the only exception is any possible malware running
 on your PC right at the moment of encrypting/decrypting) or accidental sharing. The encryption strength depends on your
 password strength. The password itself is never stored anywhere on the disk, only in RAM.
+
+### Local Key Crypt
+
+Local key crypt encrypts your account with a random 256-bit AES key stored in `config/ias-token.key`, outside the
+account storage folder. The key file is created with owner-only permissions (POSIX mode `600`, or a Windows ACL that
+grants access only to the current user). The account storage folder alone cannot be decrypted without the key file, so
+accidental sharing of `_IAS_ACCOUNTS_DO_NOT_SEND_TO_ANYONE` does not expose your tokens. The key does not depend on
+your hardware, so hardware changes don't break the account. However, anyone who can read both the account storage and
+the key file (for example, malware running as your user) can decrypt the account, and deleting the key file makes the
+account unrecoverable. This is the default crypt for accounts added via the "Access Token" screen.
 
 ### Hardware Crypt
 
@@ -45,7 +56,7 @@ This *WON'T* protect you from any malware or accidental sharing.
 ## Technical Details
 
 No crypt accounts are stored as-is so there is not too much to say about them.
-Both password and hardware encryption uses this encryption/decryption method.
+Password and hardware encryption use this encryption/decryption method.
 
 1. Read (or create if hardware) the password.
 2. Hash it using `PBKDF2WithHmacSHA512` with 500_000 iterations, 1024 bits (128 bytes) of salt to 256 bits (32 bytes) key.
@@ -53,6 +64,12 @@ Both password and hardware encryption uses this encryption/decryption method.
 4. Done.
 
 The IV and the salt are generated using strong SecureRandom for each account and stored alongside each account.
+
+### Local Key Encryption
+
+Local key encryption reads (or creates on first use) a random 32-byte key from `config/ias-token.key`, generates a
+random 16-byte IV, and encrypts the account data using `AES/GCM/NoPadding` with a 128-bit authentication tag. The IV is
+prepended to the encrypted data. The key file is written with owner-only permissions on a best-effort basis.
 
 ### Hardware Password Generation
 
