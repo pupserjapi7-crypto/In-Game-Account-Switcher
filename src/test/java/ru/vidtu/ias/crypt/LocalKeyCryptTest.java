@@ -84,6 +84,21 @@ class LocalKeyCryptTest {
     }
 
     @Test
+    void damagedKeyFileIsNotOverwritten() throws Exception {
+        Path keyFile = this.tempDir.resolve("damaged.key");
+        byte[] damaged = new byte[10];
+        Arrays.fill(damaged, (byte) 7);
+        Files.write(keyFile, damaged);
+        LocalKeyCrypt crypt = new LocalKeyCrypt(keyFile);
+
+        RuntimeException error = assertThrows(RuntimeException.class, () -> crypt.decrypt(new byte[16]));
+        FriendlyException friendly = FriendlyException.friendlyInChain(error);
+        assertNotNull(friendly);
+        assertEquals("ias.error.decrypt", friendly.key());
+        assertArrayEquals(damaged, Files.readAllBytes(keyFile));
+    }
+
+    @Test
     void wrongKeyFailsWithFriendlyError() {
         LocalKeyCrypt first = new LocalKeyCrypt(this.tempDir.resolve("first.key"));
         byte[] encrypted = first.encrypt("secret".getBytes(StandardCharsets.UTF_8));

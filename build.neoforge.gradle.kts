@@ -269,7 +269,6 @@ tasks.withType<Jar> {
 }
 
 // Unit tests.
-sourceSets["test"].java.srcDir(rootDir.resolve("src/test/java"))
 dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.gson)

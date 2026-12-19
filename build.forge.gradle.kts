@@ -339,7 +339,6 @@ if (mcp >= "1.20.6") {
 }
 
 // Unit tests.
-sourceSets["test"].java.srcDir(rootDir.resolve("src/test/java"))
 dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.gson)

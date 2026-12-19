@@ -75,8 +75,8 @@ class MicrosoftAccountTest {
 
     @Test
     void recognizesReauthErrors() {
-        assertTrue(MicrosoftAccount.isReauthRequired(new FriendlyException("x", "ias.error.tokenExpired")));
-        assertTrue(MicrosoftAccount.isReauthRequired(new FriendlyException("x", "ias.error.tokenRefresh")));
+        assertFalse(MicrosoftAccount.isReauthRequired(new FriendlyException("x", "ias.error.tokenExpired")));
+        assertFalse(MicrosoftAccount.isReauthRequired(new FriendlyException("x", "ias.error.tokenRefresh")));
         assertTrue(MicrosoftAccount.isReauthRequired(new FriendlyException("x", "ias.error.tokenRefreshExpired")));
         assertTrue(MicrosoftAccount.isReauthRequired(new RuntimeException("wrap",
                 new FriendlyException("x", "ias.error.tokenRefreshExpired"))));

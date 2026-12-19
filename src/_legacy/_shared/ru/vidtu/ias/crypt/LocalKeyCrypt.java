@@ -33,10 +33,12 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.EOFException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.SecureRandom;
 import java.util.Objects;
 
@@ -183,27 +185,77 @@ public final class LocalKeyCrypt implements Crypt {
                 // Resolve the key file.
                 Path file = this.keyFile != null ? this.keyFile : IAS.keyFile();
 
-                // Read the existing key.
-                if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
-                    byte[] existing = Files.readAllBytes(file);
-                    if (existing.length == KEY_SIZE) return existing;
-                    LOGGER.warn("IAS: Local key file {} has an invalid size ({} bytes). Generating a new key. " +
-                            "Accounts encrypted with the old key can no longer be decrypted.", file, existing.length);
-                }
+                // Read the existing key or create a new one. (Loop in case another process creates it concurrently)
+                for (int attempt = 0; attempt < 3; attempt++) {
+                    if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+                        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                            throw new FriendlyException("Local key path is not a regular file: " + file, "ias.error.decrypt");
+                        }
 
-                // Generate and write a new key.
-                Path parent = file.getParent();
-                if (parent != null) {
-                    Files.createDirectories(parent);
+                        // Tighten permissions on the existing key file. (best-effort)
+                        FilePermissions.restrictOwnerOnly(file);
+
+                        // Read and validate the existing key. Never overwrite a damaged key file.
+                        byte[] existing = Files.readAllBytes(file);
+                        if (existing.length != KEY_SIZE) {
+                            // A zero-length file may be in the middle of being written by another process.
+                            if (existing.length == 0 && attempt < 2) {
+                                LOGGER.debug("IAS: Local key file {} is empty, retrying...", file);
+                                try {
+                                    Thread.sleep(100L);
+                                } catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                    throw e;
+                                }
+                                continue;
+                            }
+                            LOGGER.error("IAS: Local key file {} has an invalid size ({} bytes). Refusing to overwrite it.", file, existing.length);
+                            throw new FriendlyException("Local key file has an invalid size: " + existing.length, "ias.error.decrypt");
+                        }
+                        return existing;
+                    }
+
+                    // Create the key file with owner-only permissions and write the new key.
+                    Path parent = file.toAbsolutePath().getParent();
+                    if (parent != null) {
+                        Files.createDirectories(parent);
+                    }
+                    byte[] generated = new byte[KEY_SIZE];
+                    new SecureRandom().nextBytes(generated);
+                    boolean created = false;
+                    try {
+                        if (parent != null && Files.getFileStore(parent).supportsFileAttributeView("posix")) {
+                            Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+                        } else {
+                            Files.createFile(file);
+                            FilePermissions.restrictOwnerOnly(file);
+                        }
+                        created = true;
+                        Files.write(file, generated, StandardOpenOption.WRITE,
+                                StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.SYNC,
+                                StandardOpenOption.DSYNC, LinkOption.NOFOLLOW_LINKS);
+                        FilePermissions.restrictOwnerOnly(file);
+                        LOGGER.info("IAS: Generated a new local encryption key at {}.", file);
+                        return generated;
+                    } catch (FileAlreadyExistsException e) {
+                        // Another process created the key concurrently; read it on the next attempt.
+                        LOGGER.debug("IAS: Local key file {} was created concurrently, reading it.", file);
+                    } catch (Throwable t) {
+                        // Remove the key file only if this attempt created it and never finished writing it.
+                        if (created) {
+                            try {
+                                Files.deleteIfExists(file);
+                            } catch (Throwable ignored) {
+                                // Ignored
+                            }
+                        }
+                        throw t;
+                    }
                 }
-                byte[] generated = new byte[KEY_SIZE];
-                new SecureRandom().nextBytes(generated);
-                Files.write(file, generated, StandardOpenOption.CREATE,
-                        StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE,
-                        StandardOpenOption.SYNC, StandardOpenOption.DSYNC, LinkOption.NOFOLLOW_LINKS);
-                FilePermissions.restrictOwnerOnly(file);
-                LOGGER.info("IAS: Generated a new local encryption key at {}.", file);
-                return generated;
+                throw new IllegalStateException("Unable to create local encryption key: " + file);
+            } catch (FriendlyException e) {
+                // Rethrow friendly errors as-is.
+                throw e;
             } catch (Throwable t) {
                 // Rethrow.
                 throw new RuntimeException("Unable to load or create the local encryption key.", t);

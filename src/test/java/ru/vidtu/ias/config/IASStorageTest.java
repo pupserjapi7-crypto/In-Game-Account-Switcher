@@ -75,7 +75,7 @@ class IASStorageTest {
         IASStorage.ACCOUNTS.clear();
         IASStorage.load(gameDir);
         assertEquals(1, IASStorage.ACCOUNTS.size());
-        MicrosoftAccount loaded = assertInstanceOf(MicrosoftAccount.class, IASStorage.ACCOUNTS.getFirst());
+        MicrosoftAccount loaded = assertInstanceOf(MicrosoftAccount.class, IASStorage.ACCOUNTS.get(0));
         assertEquals(account, loaded);
         assertEquals("PlayerOne", loaded.name());
         assertEquals(UUID.fromString("12345678-1234-4234-8234-123456789012"), loaded.uuid());

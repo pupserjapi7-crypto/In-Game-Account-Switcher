@@ -55,12 +55,6 @@ public final class TokenRenewer {
     public static final Duration INITIAL_DELAY = Duration.ofSeconds(10L);
 
     /**
-     * Default delay between the renewal passes.
-     */
-    @NotNull
-    public static final Duration CHECK_INTERVAL = Duration.ofMinutes(30L);
-
-    /**
      * Logger for this class.
      */
     @NotNull

@@ -121,10 +121,20 @@ final class AccountEntry extends ObjectSelectionList.Entry<AccountEntry> {
                 CommonComponents.optionNameValue(Component.translatable("ias.accounts.tip.uuid"), Component.literal(this.account.uuid().toString())),
                 CommonComponents.optionNameValue(Component.translatable("ias.accounts.tip.type"), Component.translatable(this.account.typeTipKey()))
         ).map(Component::getVisualOrderText).toList());
-        if (this.account.needsReauth()) {
-            tips.add(Component.translatable("ias.accounts.relogin.tip").withStyle(net.minecraft.ChatFormatting.RED).getVisualOrderText());
-        }
         this.tooltip = tips;
+    }
+
+    /**
+     * Gets the current tooltip lines, including the re-login hint if needed.
+     *
+     * @return Tooltip lines
+     */
+    @NotNull
+    private List<FormattedCharSequence> tooltip() {
+        if (!this.account.needsReauth()) return this.tooltip;
+        List<FormattedCharSequence> tips = new java.util.ArrayList<>(this.tooltip);
+        tips.add(Component.translatable("ias.accounts.relogin.tip").withStyle(net.minecraft.ChatFormatting.RED).getVisualOrderText());
+        return tips;
     }
 
     @Override
@@ -132,7 +142,7 @@ final class AccountEntry extends ObjectSelectionList.Entry<AccountEntry> {
         // Render tooltip.
         if (hovered) {
             if ((System.nanoTime() - this.lastFree) >= 500_000_000L) {
-                this.list.screen().setTooltipForNextRenderPass(this.tooltip);
+                this.list.screen().setTooltipForNextRenderPass(this.tooltip());
             }
         } else {
             this.lastFree = System.nanoTime();

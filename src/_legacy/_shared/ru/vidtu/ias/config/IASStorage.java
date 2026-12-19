@@ -181,6 +181,12 @@ public final class IASStorage {
             Path file = folder.resolve("accounts_v1.do_not_send_to_anyone");
             gameDisclaimerShown = Files.isRegularFile(folder.resolve("game_disclaimer_shown"), LinkOption.NOFOLLOW_LINKS);
 
+            // Tighten permissions on the existing storage. (best-effort, also covers upgraded stores)
+            if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+                FilePermissions.restrictOwnerOnly(folder);
+                FilePermissions.restrictOwnerOnly(folder.getParent());
+            }
+
             // Skip if it doesn't exist.
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
                 LOGGER.debug("IAS: Storage not found. Saving...");
@@ -188,6 +194,7 @@ public final class IASStorage {
                 return;
             }
             file = file.toRealPath(LinkOption.NOFOLLOW_LINKS);
+            FilePermissions.restrictOwnerOnly(file);
 
             // Read the data.
             byte[] data = Files.readAllBytes(file);
@@ -279,8 +286,9 @@ public final class IASStorage {
                     StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE,
                     StandardOpenOption.SYNC, StandardOpenOption.DSYNC, LinkOption.NOFOLLOW_LINKS);
 
-            // Restrict access to the storage folder and file to the current user. (best-effort)
+            // Restrict access to the storage folders and file to the current user. (best-effort)
             FilePermissions.restrictOwnerOnly(file.getParent());
+            FilePermissions.restrictOwnerOnly(file.getParent().getParent());
             FilePermissions.restrictOwnerOnly(file);
 
             // Log it.

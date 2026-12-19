@@ -191,7 +191,7 @@ public final class IASConfig {
     /**
      * Maximum allowed background token renewal interval in minutes.
      */
-    public static final int MAX_RENEW_INTERVAL_MINUTES = 1440;
+    public static final int MAX_RENEW_INTERVAL_MINUTES = 360;
 
     /**
      * Creates a new config for GSON.

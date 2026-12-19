@@ -442,7 +442,7 @@ public final class MicrosoftAccount implements Account {
                 if (onComplete != null) onComplete.run();
             }, IAS.executor()).exceptionallyAsync(t -> {
                 // Mark the account as requiring a new login if the tokens can't be refreshed.
-                if (isReauthRequired(t)) {
+                if (isLoginReauthRequired(t)) {
                     this.needsReauth = true;
                     LOGGER.warn("IAS: Account {} ({}) needs a new login: the stored tokens can't be refreshed.", this.uuid, this.name);
                 }
@@ -655,12 +655,24 @@ public final class MicrosoftAccount implements Account {
     }
 
     /**
-     * Checks whether the error means that the stored tokens can't be refreshed and a new login is required.
+     * Checks whether the error is a definitive rejection of the stored refresh token (OAuth {@code invalid_grant}),
+     * which means that the tokens can't be refreshed and a new login is required.
      *
      * @param error Error to check, may be {@code null}
      * @return {@code true} if the user has to paste fresh tokens or log in again
      */
     static boolean isReauthRequired(@Nullable Throwable error) {
+        FriendlyException friendly = FriendlyException.friendlyInChain(error);
+        return friendly != null && "ias.error.tokenRefreshExpired".equals(friendly.key());
+    }
+
+    /**
+     * Checks whether a failed interactive login means that the account needs fresh tokens.
+     *
+     * @param error Error to check, may be {@code null}
+     * @return {@code true} if the account should be marked as requiring a new login
+     */
+    private static boolean isLoginReauthRequired(@Nullable Throwable error) {
         FriendlyException friendly = FriendlyException.friendlyInChain(error);
         if (friendly == null) return false;
         String key = friendly.key();

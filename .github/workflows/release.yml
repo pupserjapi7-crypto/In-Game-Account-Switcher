@@ -30,21 +30,11 @@ on:
         default: 'v9.1.0'
 jobs:
   build:
-    name: 'Build (${{ matrix.name }})'
+    name: 'Build'
     runs-on: 'ubuntu-26.04'
-    timeout-minutes: 120
+    timeout-minutes: 300
     permissions:
       contents: 'read'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: 'Active'
-            gradle-args: 'assemble'
-            artifact: 'ias-active-jars'
-          - name: 'Legacy'
-            gradle-args: '-Dru.vidtu.ias.legacy=true assemble'
-            artifact: 'ias-legacy-jars'
     env:
       GRADLE_OPTS: '-Dorg.gradle.java.installations.auto-download=false'
     steps:
@@ -78,17 +68,16 @@ jobs:
           cache-read-only: true
           dependency-graph: 'generate'
       - name: 'Test'
-        if: matrix.name == 'Active'
         timeout-minutes: 60
         run: './gradlew -Dru.vidtu.ias.single=26.4-fabric :26.4-fabric:test'
-      - name: 'Build (${{ matrix.name }})'
-        timeout-minutes: 120
-        run: './gradlew ${{ matrix.gradle-args }}'
-      - name: 'Upload (${{ matrix.name }})'
+      - name: 'Build (All versions)'
+        timeout-minutes: 280
+        run: './gradlew -Dru.vidtu.ias.legacy=true assemble'
+      - name: 'Upload JARs'
         timeout-minutes: 10
         uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' # v7.0.2
         with:
-          name: '${{ matrix.artifact }}'
+          name: 'ias-jars'
           path: 'build/libs/*.jar'
           if-no-files-found: 'error'
   release:
@@ -98,14 +87,16 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: 'write'
+      actions: 'read'
     steps:
       - name: 'Download JARs'
         timeout-minutes: 10
-        uses: 'actions/download-artifact@v4'
-        with:
-          pattern: 'ias-*-jars'
-          path: 'jars'
-          merge-multiple: true
+        env:
+          GH_TOKEN: '${{ github.token }}'
+        run: |
+          set -euo pipefail
+          gh run download "${GITHUB_RUN_ID}" --repo "${GITHUB_REPOSITORY}" --name ias-jars --dir jars
+          ls -l jars
       - name: 'Create or update release'
         timeout-minutes: 20
         env:
@@ -114,7 +105,6 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
-          ls -l jars
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --generate-notes --title "In-Game Account Switcher $TAG"
           gh release upload "$TAG" jars/*.jar --repo "$GITHUB_REPOSITORY" --clobber
