@@ -128,7 +128,7 @@ public final class IASStorage {
      * @param path Game directory
      * @throws RuntimeException If unable to write the disclaimers
      */
-    public static void disclaimers(@NotNull Path path) {
+    public static synchronized void disclaimers(@NotNull Path path) {
         try {
             // Log.
             LOGGER.debug("IAS: Writing disclaimers into {}...", path);
@@ -170,7 +170,7 @@ public final class IASStorage {
      * @param path Game directory
      * @throws RuntimeException If unable to load the storage
      */
-    public static void load(@NotNull Path path) {
+    public static synchronized void load(@NotNull Path path) {
         try {
             // Log.
             LOGGER.debug("IAS: Loading storage for {}...", path);
@@ -225,7 +225,7 @@ public final class IASStorage {
      * @param path Game directory
      * @throws RuntimeException If unable to save the storage
      */
-    public static void save(@NotNull Path path) {
+    public static synchronized void save(@NotNull Path path) {
         try {
             // Log.
             LOGGER.debug("IAS: Saving storage into {}...", path);

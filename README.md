@@ -5,6 +5,16 @@
 In-Game Account Switcher allows you to change which account you are logged in to in-game,
 without having to restart Minecraft.
 
+## Features
+
+- Switch between Microsoft and offline accounts in-game, without restarting the game.
+- Accounts are stored encrypted (Password Crypt or Hardware Crypt).
+- **Access token login:** add (or edit) an account with "Add" -> "Access Token" by pasting a Minecraft access token
+  and, optionally, a Microsoft refresh token. A JSON snippet with `accessToken` and `refreshToken` fields also works.
+- **Automatic token renewal:** if a refresh token is stored, the mod renews the access token in the background
+  before it expires and saves the new tokens encrypted. Accounts added with a refresh token (and all normal
+  Microsoft accounts) stay signed in even when a token expires.
+
 ## Dependencies
 
 **Fabric**: [Fabric API](https://modrinth.com/mod/fabric-api) (Required),
@@ -62,7 +72,15 @@ Amazon Corretto ([Windows](https://docs.aws.amazon.com/corretto/latest/corretto-
 **A**: These clients break lots of things. Since they are closed-source, we cannot add compatibility with them.
 You should ask client developers to fix any issues. Many of this clients have their own built-in account switcher, use it instead.
 
-**Q**: Can I import/export my accounts from/into a file? Can I use access tokens/cookies to add Microsoft accounts? Will you add this?  
+**Q**: Can I use access tokens to add Microsoft accounts?  
+**A**: Yes. Use the "Access Token" button on the "Add" screen and paste your Minecraft access token (starts with `eyJ...`).
+You can also paste the Microsoft refresh token (starts with `M.C...` or `M.R3...`). The tokens are validated with the
+Minecraft services and stored encrypted, exactly like a normally added Microsoft account. With a refresh token, the mod
+renews the access token automatically before it expires. Without a refresh token, the account stops working when the
+access token expires (usually after about 24 hours) and you will need to add a fresh token. You can also paste a JSON
+snippet that contains the `accessToken` and `refreshToken` fields.
+
+**Q**: Can I import/export my accounts from/into a file?  
 **A**: No. This kind of behavior is either shady or prohibited by [Minecraft EULA](https://minecraft.net/eula).
 
 **Q**: Is this mod open source?  

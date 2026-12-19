@@ -29,9 +29,11 @@ import ru.vidtu.ias.IAS;
 import ru.vidtu.ias.auth.LoginData;
 import ru.vidtu.ias.auth.handlers.LoginHandler;
 import ru.vidtu.ias.auth.microsoft.MSAuth;
+import ru.vidtu.ias.auth.microsoft.fields.MCSession;
+import ru.vidtu.ias.auth.microsoft.fields.MCProfile;
 import ru.vidtu.ias.crypt.Crypt;
 import ru.vidtu.ias.utils.Holder;
-import ru.vidtu.ias.utils.IUtils;
+import ru.vidtu.ias.utils.JwtUtils;
 import ru.vidtu.ias.utils.exceptions.FriendlyException;
 
 import java.io.ByteArrayInputStream;
@@ -41,13 +43,10 @@ import java.io.DataInputStream;
 import java.io.DataOutput;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.net.ConnectException;
-import java.net.NoRouteToHostException;
-import java.net.http.HttpTimeoutException;
-import java.nio.channels.UnresolvedAddressException;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Encrypted Microsoft account instance.
@@ -146,6 +145,21 @@ public final class MicrosoftAccount implements Account {
     public static final String FINALIZING = "ias.login.finalizing";
 
     /**
+     * Renew the access token when it expires within this margin.
+     */
+    public static final long RENEW_MARGIN_MILLIS = 12L * 60L * 60L * 1000L;
+
+    /**
+     * Use the refresh token right away on login if the access token expires within this margin.
+     */
+    public static final long LOGIN_REFRESH_MARGIN_MILLIS = 5L * 60L * 1000L;
+
+    /**
+     * Delay before the next renewal attempt after a failure.
+     */
+    public static final long RENEW_RETRY_MILLIS = 30L * 60L * 1000L;
+
+    /**
      * Logger for this class.
      */
     @NotNull
@@ -172,6 +186,34 @@ public final class MicrosoftAccount implements Account {
      * Encrypted account data.
      */
     private byte @NotNull [] data;
+
+    /**
+     * Crypt used to decrypt the tokens during this session, {@code null} if not unlocked yet.
+     */
+    @Nullable
+    private Crypt cachedCrypt;
+
+    /**
+     * Decrypted access token for this session, {@code null} if not unlocked yet.
+     */
+    @Nullable
+    private volatile String cachedAccess;
+
+    /**
+     * Decrypted refresh token for this session, {@code null} if not unlocked yet.
+     */
+    @Nullable
+    private volatile String cachedRefresh;
+
+    /**
+     * Whether the account is being renewed right now.
+     */
+    private final AtomicBoolean renewing = new AtomicBoolean(false);
+
+    /**
+     * Next allowed renewal attempt time, in epoch milliseconds.
+     */
+    private volatile long nextRenewAttempt;
 
     /**
      * Creates a new Microsoft account.
@@ -293,108 +335,53 @@ public final class MicrosoftAccount implements Account {
                 if (value == null || handler.cancelled()) return false;
 
                 // Read the decrypted data into tokens.
-                try (ByteArrayInputStream byteIn = new ByteArrayInputStream(value);
-                     DataInputStream in = new DataInputStream(byteIn)) {
-                    // Read the access token.
-                    access.set(in.readUTF());
-
-                    // Read the refresh token.
-                    refresh.set(in.readUTF());
-
-                    // Verify the buffer.
-                    int available = in.available();
-                    if (available != 0) {
-                        throw new IOException("Leftover: " + in.available());
-                    }
-
-                    // Return continue.
-                    return true;
-                } catch (Throwable t) {
-                    throw new RuntimeException("Unable to read the tokens.", t);
-                }
+                String[] tokens = decodeTokens(value);
+                access.set(tokens[0]);
+                refresh.set(tokens[1]);
+                return true;
             }, IAS.executor()).thenComposeAsync(value -> {
                 // Skip if cancelled.
                 if (!value || handler.cancelled()) return CompletableFuture.completedFuture(null);
 
+                // Remember the decrypted tokens so the background renewer can use them.
+                this.remember(crypt.get(), access.get(), refresh.get());
+
+                // Check if a proactive refresh is possible and required.
+                String accessToken = access.get();
+                String refreshToken = refresh.get();
+                boolean canRefresh = !refreshToken.isEmpty();
+                boolean refreshFirst = canRefresh && JwtUtils.isExpiring(accessToken, LOGIN_REFRESH_MARGIN_MILLIS);
+
                 // Log it and display progress.
-                LOGGER.info("IAS: Converting MCA to MCP... (stored)");
+                LOGGER.info("IAS: Converting MCA to MCP... (stored{})", refreshFirst ? ", refreshing first" : "");
                 handler.stage(MCA_TO_MCP);
 
+                // Refresh the tokens right away, if the access token is (almost) expired.
+                if (refreshFirst) {
+                    recrypt.set(true);
+                    return refreshTokens(handler, refreshToken, access, refresh);
+                }
+
                 // Convert MCA to MCP.
-                return MSAuth.mcaToMcp(access.get()).exceptionallyComposeAsync(original -> {
+                return MSAuth.mcaToMcp(accessToken).exceptionallyComposeAsync(original -> {
                     // Skip if cancelled.
                     if (handler.cancelled()) return CompletableFuture.completedFuture(null);
 
+                    // No refresh token to recover with.
+                    if (!canRefresh) {
+                        FriendlyException friendly = FriendlyException.friendlyInChain(original);
+                        if (friendly != null && "ias.error.noProfile".equals(friendly.key())) throw friendly;
+                        throw new FriendlyException("MCA is expired and no refresh token is stored.", original, "ias.error.tokenExpired");
+                    }
+
                     // Log it and display progress.
                     LOGGER.warn("IAS: MCA is (probably) expired. Refreshing...");
-                    LOGGER.info("IAS: Converting MSR to MSA/MSR...");
-                    handler.stage(MSR_TO_MSA_MSR);
 
                     // Require recrypting data.
                     recrypt.set(true);
 
-                    // Convert MSR to MSA/MSR.
-                    return MSAuth.msrToMsaMsr(refresh.get()).thenComposeAsync(ms -> {
-                        // Skip if cancelled.
-                        if (ms == null || handler.cancelled()) return CompletableFuture.completedFuture(null);
-
-                        // Update the refresh token.
-                        refresh.set(ms.refresh());
-
-                        // Log it and display progress.
-                        LOGGER.info("IAS: Converting MSA to XBL...");
-                        handler.stage(MSA_TO_XBL);
-
-                        // Convert MSA to XBL.
-                        return MSAuth.msaToXbl(ms.access());
-                    }, IAS.executor()).thenComposeAsync(xbl -> {
-                        // Skip if cancelled.
-                        if (xbl == null || handler.cancelled()) return CompletableFuture.completedFuture(null);
-
-                        // Log it and display progress.
-                        LOGGER.info("IAS: Converting XBL to XSTS...");
-                        handler.stage(XBL_TO_XSTS);
-
-                        // Convert XBL to XSTS.
-                        return MSAuth.xblToXsts(xbl.token(), xbl.hash());
-                    }, IAS.executor()).thenComposeAsync(xsts -> {
-                        // Skip if cancelled.
-                        if (xsts == null || handler.cancelled()) return CompletableFuture.completedFuture(null);
-
-                        // Log it and display progress.
-                        LOGGER.info("IAS: Converting XSTS to MCA...");
-                        handler.stage(XSTS_TO_MCA);
-
-                        // Convert XSTS to MCA.
-                        return MSAuth.xstsToMca(xsts.token(), xsts.hash());
-                    }, IAS.executor()).thenComposeAsync(token -> {
-                        // Skip if cancelled.
-                        if (token == null || handler.cancelled()) return CompletableFuture.completedFuture(null);
-
-                        // Update the access token.
-                        access.set(token);
-
-                        // Log it and display progress.
-                        LOGGER.info("IAS: Converting MCA TO MCP... (refreshed)");
-                        handler.stage(MCA_TO_MCP);
-
-                        // Convert MCA to MCP.
-                        return MSAuth.mcaToMcp(token);
-                    }, IAS.executor()).exceptionallyAsync(t -> {
-                        t.addSuppressed(original);
-
-                        // Probable case - no internet connection.
-                        if (IUtils.anyInCausalChain(t, err -> err instanceof UnresolvedAddressException || err instanceof NoRouteToHostException || err instanceof HttpTimeoutException || err instanceof ConnectException)) {
-                            throw new FriendlyException("Unable to connect to MSR servers.", t, "ias.error.connect");
-                        }
-
-                        // Handle error.
-                        throw new RuntimeException("Unable to perform MSR auth.", t);
-                    }, IAS.executor()).exceptionallyAsync(t -> {
-                        // Rethrow. (adding original)
-                        t.addSuppressed(original);
-                        throw new RuntimeException("Unable to refresh MSR.", t);
-                    }, IAS.executor());
+                    // Refresh the tokens.
+                    return refreshTokens(handler, refreshToken, access, refresh);
                 }, IAS.executor());
             }, IAS.executor()).thenAcceptAsync(profile -> {
                 // Skip if cancelled.
@@ -407,37 +394,9 @@ public final class MicrosoftAccount implements Account {
                     LOGGER.info("IAS: Encrypting tokens...");
                     handler.stage(ENCRYPTING);
 
-                    // Write the tokens.
-                    String accessMem = access.get();
-                    String refreshMem = refresh.get();
-                    byte[] unencrypted;
-                    try (ByteArrayOutputStream byteOut = new ByteArrayOutputStream(accessMem.length() + refreshMem.length() + 4);
-                         DataOutputStream out = new DataOutputStream(byteOut)) {
-                        // Write the access token.
-                        out.writeUTF(accessMem);
-
-                        // Write the refresh token.
-                        out.writeUTF(refreshMem);
-
-                        // Flush it.
-                        unencrypted = byteOut.toByteArray();
-                    } catch (Throwable t) {
-                        throw new RuntimeException("Unable to write the tokens.", t);
-                    }
-
                     // Encrypt the tokens.
-                    try (ByteArrayOutputStream byteOut = new ByteArrayOutputStream(unencrypted.length + 32);
-                         DataOutputStream out = new DataOutputStream(byteOut)) {
-                        // Encrypt.
-                        Crypt val = crypt.get();
-                        byte[] encrypted = val.encrypt(unencrypted);
-
-                        // Write data.
-                        out.writeUTF(val.type());
-                        out.write(encrypted);
-
-                        // Flush it.
-                        this.data = byteOut.toByteArray();
+                    try {
+                        this.data = encodeTokens(crypt.get(), access.get(), refresh.get());
                         saveStorage = true;
                     } catch (Throwable t) {
                         throw new RuntimeException("Unable to encrypt the tokens.", t);
@@ -452,6 +411,9 @@ public final class MicrosoftAccount implements Account {
                     this.name = profile.name();
                     saveStorage = true;
                 }
+
+                // Remember the current tokens and crypt for the background renewer.
+                this.remember(crypt.get(), access.get(), refresh.get());
 
                 // Log it and display progress.
                 LOGGER.info("IAS: Successful login as {}", profile);
@@ -474,6 +436,253 @@ public final class MicrosoftAccount implements Account {
             // Handle.
             handler.error(new RuntimeException("Unable to begin MS auth.", t));
         }
+    }
+
+    /**
+     * Refreshes the tokens using the Microsoft Refresh (MSR) token and updates the value holders.
+     *
+     * @param handler       Login handler
+     * @param refreshToken  Microsoft Refresh (MSR) token
+     * @param access        Access token holder to update
+     * @param refreshHolder Refresh token holder to update
+     * @return Future that will complete with the refreshed profile, {@code null} if cancelled, or exceptionally
+     */
+    @NotNull
+    private static CompletableFuture<MCProfile> refreshTokens(@NotNull LoginHandler handler, @NotNull String refreshToken,
+                                                              @NotNull Holder<String> access, @NotNull Holder<String> refreshHolder) {
+        // Log it and display progress.
+        LOGGER.info("IAS: Converting MSR to MSA/MSR...");
+        handler.stage(MSR_TO_MSA_MSR);
+
+        // Refresh the tokens.
+        return MSAuth.msrToMcs(refreshToken).thenApplyAsync(session -> {
+            // Skip if cancelled.
+            if (handler.cancelled()) return null;
+
+            // Update the tokens.
+            access.set(session.access());
+            refreshHolder.set(session.refresh());
+
+            // Return the profile.
+            return session.profile();
+        }, IAS.executor());
+    }
+
+    /**
+     * Encodes and encrypts the tokens into the account storage format.
+     *
+     * @param crypt   Crypt to encrypt the tokens with
+     * @param access  Minecraft access token
+     * @param refresh Microsoft refresh token, may be empty
+     * @return Encrypted account data
+     * @throws RuntimeException If unable to encode or encrypt the tokens
+     */
+    @NotNull
+    public static byte[] encodeTokens(@NotNull Crypt crypt, @NotNull String access, @NotNull String refresh) {
+        // Write the tokens.
+        byte[] unencrypted;
+        try (ByteArrayOutputStream byteOut = new ByteArrayOutputStream(access.length() + refresh.length() + 4);
+             DataOutputStream out = new DataOutputStream(byteOut)) {
+            // Write the access token.
+            out.writeUTF(access);
+
+            // Write the refresh token.
+            out.writeUTF(refresh);
+
+            // Flush it.
+            unencrypted = byteOut.toByteArray();
+        } catch (Throwable t) {
+            throw new RuntimeException("Unable to write the tokens.", t);
+        }
+
+        // Encrypt the tokens.
+        try (ByteArrayOutputStream byteOut = new ByteArrayOutputStream(unencrypted.length + 32);
+             DataOutputStream out = new DataOutputStream(byteOut)) {
+            // Encrypt.
+            byte[] encrypted = crypt.encrypt(unencrypted);
+
+            // Write data.
+            out.writeUTF(crypt.type());
+            out.write(encrypted);
+
+            // Flush it.
+            return byteOut.toByteArray();
+        } catch (Throwable t) {
+            throw new RuntimeException("Unable to encrypt the tokens.", t);
+        }
+    }
+
+    /**
+     * Reads the decrypted tokens from the account storage format.
+     *
+     * @param decrypted Decrypted account data
+     * @return Array of two elements: {@code [access, refresh]}
+     * @throws RuntimeException If unable to read the tokens
+     */
+    @NotNull
+    public static String[] decodeTokens(byte @NotNull [] decrypted) {
+        try (ByteArrayInputStream byteIn = new ByteArrayInputStream(decrypted);
+             DataInputStream in = new DataInputStream(byteIn)) {
+            // Read the access token.
+            String access = in.readUTF();
+
+            // Read the refresh token.
+            String refresh = in.readUTF();
+
+            // Verify the buffer.
+            int available = in.available();
+            if (available != 0) {
+                throw new IOException("Leftover: " + available);
+            }
+
+            // Return the tokens.
+            return new String[]{access, refresh};
+        } catch (Throwable t) {
+            throw new RuntimeException("Unable to read the tokens.", t);
+        }
+    }
+
+    /**
+     * Creates a new account from the complete session (access token, refresh token and profile).
+     * The returned account is already unlocked for the background token renewer.
+     *
+     * @param crypt   Crypt to encrypt the tokens with
+     * @param session Session to create the account from
+     * @return Created account
+     * @throws RuntimeException If unable to encrypt the tokens
+     */
+    @NotNull
+    public static MicrosoftAccount fromSession(@NotNull Crypt crypt, @NotNull MCSession session) {
+        MCProfile profile = session.profile();
+        byte[] data = encodeTokens(crypt, session.access(), session.refresh());
+        MicrosoftAccount account = new MicrosoftAccount(crypt.insecure(), profile.uuid(), profile.name(), data);
+        account.remember(crypt, session.access(), session.refresh());
+        return account;
+    }
+
+    /**
+     * Remembers the decrypted tokens and the crypt for the current session.
+     *
+     * @param crypt   Crypt used to encrypt the tokens
+     * @param access  Access token
+     * @param refresh Refresh token
+     */
+    private synchronized void remember(@NotNull Crypt crypt, @NotNull String access, @NotNull String refresh) {
+        this.cachedCrypt = crypt;
+        this.cachedAccess = access;
+        this.cachedRefresh = refresh;
+    }
+
+    /**
+     * Tries to decrypt the tokens without asking the user for anything.
+     * <p>
+     * Accounts protected by a password Crypt can't be unlocked this way and are skipped
+     * until the user logs in with them during the current game session.
+     *
+     * @return {@code true} if the tokens are available for the background renewer
+     */
+    public boolean unlockSilently() {
+        // Already unlocked.
+        if (this.cachedAccess != null) return true;
+
+        synchronized (this) {
+            // Check again, just in case.
+            if (this.cachedAccess != null) return true;
+            try (ByteArrayInputStream byteIn = new ByteArrayInputStream(this.data);
+                 DataInputStream in = new DataInputStream(byteIn)) {
+                // Read the crypt. (will be null for PasswordCrypt)
+                Crypt crypt = Crypt.readType(in, () -> CompletableFuture.completedFuture(null)).getNow(null);
+                if (crypt == null) return false;
+
+                // Decrypt and decode the tokens.
+                byte[] crypted = in.readAllBytes();
+                String[] tokens = decodeTokens(crypt.decrypt(crypted));
+
+                // Remember for this session.
+                this.cachedCrypt = crypt;
+                this.cachedAccess = tokens[0];
+                this.cachedRefresh = tokens[1];
+                return true;
+            } catch (Throwable t) {
+                // Unable to unlock silently, it will be retried next time.
+                LOGGER.debug("IAS: Unable to unlock account {} silently: {}", this.name, String.valueOf(t));
+                return false;
+            }
+        }
+    }
+
+    /**
+     * Checks whether the account tokens should be renewed right now.
+     *
+     * @return {@code true} if the tokens are unlocked, there is a refresh token and the access token is about to expire
+     */
+    public boolean shouldRenew() {
+        String access = this.cachedAccess;
+        String refresh = this.cachedRefresh;
+        if (access == null || refresh == null || refresh.isEmpty()) return false;
+        if (System.currentTimeMillis() < this.nextRenewAttempt) return false;
+        return JwtUtils.isExpiring(access, RENEW_MARGIN_MILLIS);
+    }
+
+    /**
+     * Renews the tokens in the background, if they are about to expire.
+     *
+     * @return Future that will complete with {@code true} if the tokens were renewed and storage should be saved,
+     * {@code false} if the renewal was not needed, skipped or failed
+     */
+    public CompletableFuture<Boolean> renewIfNeeded() {
+        // Re-check the state.
+        if (System.currentTimeMillis() < this.nextRenewAttempt) return CompletableFuture.completedFuture(false);
+        String access = this.cachedAccess;
+        String refresh = this.cachedRefresh;
+        Crypt crypt = this.cachedCrypt;
+        if (access == null || refresh == null || refresh.isEmpty() || crypt == null) return CompletableFuture.completedFuture(false);
+        if (!JwtUtils.isExpiring(access, RENEW_MARGIN_MILLIS)) return CompletableFuture.completedFuture(false);
+        if (!this.renewing.compareAndSet(false, true)) return CompletableFuture.completedFuture(false);
+
+        // Log it.
+        LOGGER.info("IAS: Renewing tokens for account {} ({})...", this.uuid, this.name);
+
+        // Refresh the tokens.
+        return MSAuth.msrToMcs(refresh).handleAsync((session, error) -> {
+            try {
+                // Handle the failure.
+                if (error != null) {
+                    this.nextRenewAttempt = System.currentTimeMillis() + RENEW_RETRY_MILLIS;
+                    LOGGER.warn("IAS: Unable to renew tokens for account {}: {}", this.uuid, String.valueOf(error));
+                    return false;
+                }
+
+                // Update the account data.
+                synchronized (this) {
+                    Crypt current = this.cachedCrypt;
+                    if (current == null) current = crypt;
+                    Crypt target = current.migrate() != null ? current.migrate() : current;
+                    byte[] data = encodeTokens(target, session.access(), session.refresh());
+                    MCProfile profile = session.profile();
+                    this.data = data;
+                    this.cachedCrypt = target;
+                    this.cachedAccess = session.access();
+                    this.cachedRefresh = session.refresh();
+                    this.nextRenewAttempt = 0L;
+                    if (!this.uuid.equals(profile.uuid()) || !this.name.equals(profile.name())) {
+                        this.uuid = profile.uuid();
+                        this.name = profile.name();
+                    }
+                }
+
+                // Log it.
+                LOGGER.info("IAS: Renewed tokens for account {} ({}).", this.uuid, this.name);
+                return true;
+            } finally {
+                this.renewing.set(false);
+            }
+        }, IAS.executor()).exceptionally(t -> {
+            this.renewing.set(false);
+            this.nextRenewAttempt = System.currentTimeMillis() + RENEW_RETRY_MILLIS;
+            LOGGER.warn("IAS: Unable to renew tokens for account {}: {}", this.uuid, String.valueOf(t));
+            return false;
+        });
     }
 
     @Contract(value = "null -> false", pure = true)

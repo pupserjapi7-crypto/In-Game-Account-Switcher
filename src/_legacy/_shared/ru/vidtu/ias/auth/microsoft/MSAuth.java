@@ -27,19 +27,26 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import ru.vidtu.ias.IAS;
 import ru.vidtu.ias.auth.microsoft.fields.DeviceAuth;
+import ru.vidtu.ias.auth.microsoft.fields.MCSession;
 import ru.vidtu.ias.auth.microsoft.fields.MCProfile;
 import ru.vidtu.ias.auth.microsoft.fields.MSTokens;
 import ru.vidtu.ias.auth.microsoft.fields.XHashedToken;
 import ru.vidtu.ias.utils.GSONUtils;
+import ru.vidtu.ias.utils.Holder;
+import ru.vidtu.ias.utils.IUtils;
 import ru.vidtu.ias.utils.exceptions.DevicePendingException;
 import ru.vidtu.ias.utils.exceptions.FriendlyException;
 
+import java.net.ConnectException;
 import java.net.HttpURLConnection;
+import java.net.NoRouteToHostException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.channels.UnresolvedAddressException;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -277,6 +284,11 @@ public final class MSAuth {
             try {
                 // Check the code.
                 int status = response.statusCode();
+                if (status == HttpURLConnection.HTTP_BAD_REQUEST || status == HttpURLConnection.HTTP_UNAUTHORIZED ||
+                        status == HttpURLConnection.HTTP_FORBIDDEN) {
+                    // Most likely an expired or revoked refresh token.
+                    throw new FriendlyException("Microsoft refresh token was rejected with status: " + status, "ias.error.tokenRefresh");
+                }
                 if (status != HttpURLConnection.HTTP_OK) {
                     throw new IllegalArgumentException("Invalid status code: " + status);
                 }
@@ -520,6 +532,11 @@ public final class MSAuth {
                     throw new FriendlyException("Profile 404", "ias.error.noProfile");
                 }
 
+                // Probable case - access token is invalid or expired.
+                if (status == HttpURLConnection.HTTP_UNAUTHORIZED || status == HttpURLConnection.HTTP_FORBIDDEN) {
+                    throw new FriendlyException("Minecraft access token was rejected with status: " + status, "ias.error.token");
+                }
+
                 // Other errors.
                 if (status != HttpURLConnection.HTTP_OK) {
                     throw new IllegalArgumentException("Invalid status code: " + status);
@@ -535,6 +552,40 @@ public final class MSAuth {
                 message = message.replace(access, "[MCA]");
                 throw new RuntimeException(message, t);
             }
+        }, IAS.executor());
+    }
+
+    /**
+     * Refreshes the full Minecraft session using the Microsoft Refresh (MSR) token.
+     * <p>
+     * Performs the full chain: MSR to MSA/MSR, MSA to XBL, XBL to XSTS, XSTS to MCA, MCA to MCP.
+     *
+     * @param refresh Microsoft Refresh (MSR) token (e.g. from {@link MSTokens#refresh()})
+     * @return Future that will complete with the refreshed session (new access token, new refresh token and profile) or exceptionally
+     * @see #msrToMsaMsr(String)
+     */
+    @CheckReturnValue
+    @NotNull
+    public static CompletableFuture<MCSession> msrToMcs(@NotNull String refresh) {
+        return msrToMsaMsr(refresh).thenComposeAsync(ms -> {
+            // Keep the new refresh token.
+            Holder<String> newRefresh = new Holder<>(ms.refresh());
+
+            // Convert the MSA token to XBL, then XSTS, then MCA and finally to the profile.
+            return msaToXbl(ms.access())
+                    .thenComposeAsync(xbl -> xblToXsts(xbl.token(), xbl.hash()), IAS.executor())
+                    .thenComposeAsync(xsts -> xstsToMca(xsts.token(), xsts.hash()), IAS.executor())
+                    .thenComposeAsync(token -> mcaToMcp(token)
+                            .thenApplyAsync(profile -> new MCSession(token, newRefresh.get(), profile), IAS.executor()), IAS.executor());
+        }, IAS.executor()).exceptionallyAsync(t -> {
+            // Probable case - no internet connection.
+            if (IUtils.anyInCausalChain(t, err -> err instanceof UnresolvedAddressException ||
+                    err instanceof NoRouteToHostException || err instanceof HttpTimeoutException || err instanceof ConnectException)) {
+                throw new FriendlyException("Unable to connect to MS servers.", t, "ias.error.connect");
+            }
+
+            // Handle other errors.
+            throw new RuntimeException("Unable to refresh MS session.", t);
         }, IAS.executor());
     }
 

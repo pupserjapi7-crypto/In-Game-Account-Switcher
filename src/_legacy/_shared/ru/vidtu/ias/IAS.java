@@ -24,6 +24,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ru.vidtu.ias.auth.TokenRenewer;
 import ru.vidtu.ias.auth.microsoft.MSAuth;
 import ru.vidtu.ias.config.IASConfig;
 import ru.vidtu.ias.config.IASStorage;
@@ -145,6 +146,13 @@ public final class IAS {
         // Create the executor.
         executor = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "IAS"));
 
+        // Start the background token renewer.
+        try {
+            TokenRenewer.start();
+        } catch (Throwable t) {
+            LOGGER.error("IAS: Unable to start token renewer.", t);
+        }
+
         // Perform initial loading.
         if (Boolean.getBoolean("ias.skipDisableScanning")) {
             LOGGER.debug("IAS: Skipped IAS remote scanning because system property is set.");
@@ -214,6 +222,13 @@ public final class IAS {
     public static void close() {
         // Log.
         LOGGER.info("IAS: Closing IAS...");
+
+        // Stop the token renewer.
+        try {
+            TokenRenewer.stop();
+        } catch (Throwable t) {
+            LOGGER.warn("IAS: Unable to stop token renewer.", t);
+        }
 
         // Shutdown the executor.
         shutdown:

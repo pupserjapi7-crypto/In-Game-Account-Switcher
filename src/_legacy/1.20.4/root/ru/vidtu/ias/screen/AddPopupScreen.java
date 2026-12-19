@@ -69,16 +69,24 @@ final class AddPopupScreen extends Screen {
             this.parent.init(this.minecraft, this.width, this.height);
         }
 
-        // Add offline button.
-        PopupButton button = new PopupButton(this.width / 2 - 75, this.height / 2 - 24, 150, 20,
+        // Add microsoft button.
+        PopupButton button = new PopupButton(this.width / 2 - 75, this.height / 2 - 49, 150, 20,
                 Component.translatable("ias.add.microsoft"), btn -> this.minecraft.setScreen(new MicrosoftCryptPopupScreen(this.parent, this.handler)), Supplier::get);
         button.setTooltip(Tooltip.create(Component.translatable("ias.add.microsoft.tip")));
         button.setTooltipDelay(250);
         button.color(0.5F, 1.0F, 0.5F, true);
         this.addRenderableWidget(button);
 
+        // Add token button.
+        button = new PopupButton(this.width / 2 - 75, this.height / 2 - 23, 150, 20,
+                Component.translatable("ias.add.token"), btn -> this.minecraft.setScreen(new TokenPopupScreen(this.parent, this.handler)), Supplier::get);
+        button.setTooltip(Tooltip.create(Component.translatable("ias.add.token.tip")));
+        button.setTooltipDelay(250);
+        button.color(0.5F, 0.85F, 1.0F, true);
+        this.addRenderableWidget(button);
+
         // Add offline button.
-        button = new PopupButton(this.width / 2 - 75, this.height / 2, 150, 20,
+        button = new PopupButton(this.width / 2 - 75, this.height / 2 + 3, 150, 20,
                 Component.translatable("ias.add.offline"), btn -> this.minecraft.setScreen(new OfflinePopupScreen(this.parent, this.handler)), Supplier::get);
         button.setTooltip(Tooltip.create(Component.translatable("ias.add.offline.tip")));
         button.setTooltipDelay(250);
@@ -86,7 +94,7 @@ final class AddPopupScreen extends Screen {
         this.addRenderableWidget(button);
 
         // Add cancel button.
-        this.addRenderableWidget(new PopupButton(this.width / 2 - 75, this.height / 2 + 49 - 22, 150, 20,
+        this.addRenderableWidget(new PopupButton(this.width / 2 - 75, this.height / 2 + 29, 150, 20,
                 CommonComponents.GUI_CANCEL, btn -> this.onClose(), Supplier::get));
     }
 
@@ -110,7 +118,7 @@ final class AddPopupScreen extends Screen {
         // Render the title.
         pose.pushPose();
         pose.scale(2.0F, 2.0F, 2.0F);
-        graphics.drawCenteredString(this.font, this.title, this.width / 4, this.height / 4 - 49 / 2, 0xFF_FF_FF_FF);
+        graphics.drawCenteredString(this.font, this.title, this.width / 4, this.height / 4 - 55 / 2, 0xFF_FF_FF_FF);
         pose.popPose();
     }
 
@@ -130,9 +138,9 @@ final class AddPopupScreen extends Screen {
         // Render "form".
         int centerX = this.width / 2;
         int centerY = this.height / 2;
-        graphics.fill(centerX - 80, centerY - 50, centerX + 80, centerY + 50, 0xF8_20_20_30);
-        graphics.fill(centerX - 79, centerY - 51, centerX + 79, centerY - 50, 0xF8_20_20_30);
-        graphics.fill(centerX - 79, centerY + 50, centerX + 79, centerY + 51, 0xF8_20_20_30);
+        graphics.fill(centerX - 80, centerY - 56, centerX + 80, centerY + 56, 0xF8_20_20_30);
+        graphics.fill(centerX - 79, centerY - 57, centerX + 79, centerY - 56, 0xF8_20_20_30);
+        graphics.fill(centerX - 79, centerY + 56, centerX + 79, centerY + 57, 0xF8_20_20_30);
     }
 
     @Override
