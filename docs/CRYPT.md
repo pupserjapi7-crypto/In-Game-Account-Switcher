@@ -46,12 +46,12 @@ This *WON'T* protect you from any malware or accidental sharing.
 
 ## Comparison
 
-|              |                         Password Crypt                          |                         Hardware Crypt                         |                 No Crypt                  |
-|:------------:|:---------------------------------------------------------------:|:--------------------------------------------------------------:|:-----------------------------------------:|
-|   Security   |                          Pretty secure                          |                       Most likely secure                       |                 Insecure                  |
-| Convenience  | Can be inconvenient (you need to enter the password every time) | Most likely convenient (unless you change your hardware often) |              Most convenient              |
-| Recommended  |                               Yes                               |                              Yes                               |                    No                     |
-| Designed For |                            Paranoids                            |                         Everyday Usage                         | People who use "123456" as their password |
+|              |                         Password Crypt                          |                         Hardware Crypt                         |                       Local Key Crypt                       |                 No Crypt                  |
+|:------------:|:---------------------------------------------------------------:|:--------------------------------------------------------------:|:---------------------------------------------------------:|:-----------------------------------------:|
+|   Security   |                          Pretty secure                          |                       Most likely secure                       |             Secure (key file on your PC)             |                 Insecure                  |
+| Convenience  | Can be inconvenient (you need to enter the password every time) | Most likely convenient (unless you change your hardware often) |           Most convenient (no password)            |              Most convenient              |
+| Recommended  |                               Yes                               |                              Yes                               |                    Yes (default)                    |                    No                     |
+| Designed For |                            Paranoids                            |                         Everyday Usage                         |                      Everyday Usage                       | People who use "123456" as their password |
 
 ## Technical Details
 
